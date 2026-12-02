@@ -107,25 +107,23 @@ impl Config {
         }
     }
 
-    /// Resolves [`ClockFormat::Auto`] against the desktop setting.
+    /// Resolves [`ClockFormat::Auto`] against the desktop setting, which the GUI
+    /// reports through [`set_desktop_prefers_24_hour`]. Without it (the genmon
+    /// helper, which must stay free of GIO) `Auto` means 12-hour.
     pub fn uses_24_hour_clock(&self) -> bool {
         match self.clock_format {
             ClockFormat::H12 => false,
             ClockFormat::H24 => true,
-            ClockFormat::Auto => desktop_prefers_24_hour().unwrap_or(false),
+            ClockFormat::Auto => DESKTOP_PREFERS_24_HOUR.get().copied().unwrap_or(false),
         }
     }
 }
 
-fn desktop_prefers_24_hour() -> Option<bool> {
-    use gtk::gio;
-    use gtk::prelude::SettingsExt;
+static DESKTOP_PREFERS_24_HOUR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
-    const SCHEMA: &str = "org.gnome.desktop.interface";
-    let source = gio::SettingsSchemaSource::default()?;
-    source.lookup(SCHEMA, true)?;
-    let settings = gio::Settings::new(SCHEMA);
-    Some(settings.string("clock-format") == "24h")
+/// Records the desktop's 12/24-hour preference. Only the first call counts.
+pub fn set_desktop_prefers_24_hour(prefers: bool) {
+    let _ = DESKTOP_PREFERS_24_HOUR.set(prefers);
 }
 
 #[cfg(test)]

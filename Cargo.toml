@@ -2,10 +2,21 @@
 name = "laneBellRS"
 version = "0.1.0"
 edition = "2024"
+description = "Lane Tech bell schedule countdown for the GNOME and XFCE panels"
+license = "MIT"
+
+[lib]
+name = "lanebell"
+path = "src/lib.rs"
 
 [[bin]]
 name = "lanebellrs"
 path = "src/main.rs"
+
+# Spawned by XFCE's Generic Monitor every second, so it must not link GTK.
+[[bin]]
+name = "lanebellrs-genmon"
+path = "src/bin/genmon.rs"
 
 [dependencies]
 ksni = { version = "0.3.8", features = ["ayatana"] }

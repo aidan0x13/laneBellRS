@@ -1,20 +1,20 @@
-//! A GNOME panel applet for the Lane Tech bell schedule.
+//! A desktop panel applet for the Lane Tech bell schedule.
 //!
-//! The applet lives in the top bar as a StatusNotifierItem, showing the time with
-//! a countdown to the next bell beside it. Clicking it opens a window with the
-//! whole day's schedule.
+//! On GNOME it lives in the top bar as a StatusNotifierItem whose label is a
+//! countdown to the next bell. On XFCE the Generic Monitor plugin polls
+//! `lanebellrs --genmon` for the same text. Either way, clicking it opens a
+//! window with the whole day's schedule.
 
-mod app;
-mod config;
-mod icons;
-mod schedule;
-mod status;
 mod tray;
 mod ui;
 
+use lanebell::{app, config, icons, schedule, status};
+
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
+use adw::prelude::*;
 use gtk::glib;
 use ksni::TrayMethods;
 
@@ -23,13 +23,16 @@ use config::Config;
 use tray::{BellTray, UiCommand};
 
 const HELP: &str = "\
-lanebellrs — Lane Tech bell schedule in the GNOME panel
+lanebellrs — Lane Tech bell schedule in your panel
 
 USAGE:
     lanebellrs [OPTIONS]
 
 OPTIONS:
-    -w, --window     Open the schedule window at startup
+    (none)           Run the panel applet (GNOME, KDE, and other tray hosts)
+    -w, --window     Open the schedule window. If the applet is running, it
+                     shows the applet's window; otherwise the window runs on
+                     its own and exits when closed.
     -s, --status     Print the current status and exit
         --schedules  Print every bell schedule and exit
     -h, --help       Show this message
@@ -37,19 +40,32 @@ OPTIONS:
 
 The panel shows a countdown to the next bell, tagged with the period it belongs
 to: \"P7 27:56\" is 27 minutes left of 7th, \"→P8 02:30\" is 8th starting in two
-and a half minutes. GNOME's top bar already has a clock, so the applet does not
-add one; enable it under Panel → Clock if you want it anyway.
+and a half minutes.
 
-Right-click the applet to change the countdown detail, pin a schedule, or add
-the clock. Settings are saved to:
-    $XDG_CONFIG_HOME/lanebellrs/config.toml
+GNOME:
+    GNOME has no tray of its own; the \"AppIndicator and KStatusNotifierItem
+    Support\" extension is needed for the applet to appear.
 
-GNOME has no native tray, so the applet is displayed by the \"AppIndicator and
-KStatusNotifierItem Support\" extension. Install it if nothing appears.
+XFCE:
+    XFCE's tray shows icons only, so use the Generic Monitor plugin instead of
+    running the applet. Add \"Generic Monitor\" to the panel and set:
+        Command:  lanebellrs-genmon
+        Label:    (unchecked)
+        Period:   1
+
+Settings are saved to $XDG_CONFIG_HOME/lanebellrs/config.toml.
 ";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Tray applet that keeps running, with the window on demand.
+    Applet,
+    /// Just the window; the process ends when it closes.
+    Window,
+}
+
 fn main() -> glib::ExitCode {
-    let mut open_window = false;
+    let mut mode = Mode::Applet;
 
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
@@ -69,7 +85,7 @@ fn main() -> glib::ExitCode {
                 print_schedules();
                 return glib::ExitCode::SUCCESS;
             }
-            "-w" | "--window" => open_window = true,
+            "-w" | "--window" => mode = Mode::Window,
             other => {
                 eprintln!("lanebellrs: unrecognized argument '{other}'\n");
                 print!("{HELP}");
@@ -78,59 +94,103 @@ fn main() -> glib::ExitCode {
         }
     }
 
+    run_gui(mode)
+}
+
+/// What the primary instance keeps alive until it exits.
+#[derive(Default)]
+struct Running {
+    window: Option<Rc<ui::ScheduleWindow>>,
+    runtime: Option<tokio::runtime::Runtime>,
+    tray: Option<ksni::Handle<BellTray>>,
+    hold: Option<gtk::gio::ApplicationHoldGuard>,
+}
+
+fn run_gui(mode: Mode) -> glib::ExitCode {
     // Set before GTK starts: Wayland derives the window's app_id from the program
     // name, which is how the window finds its icon and .desktop entry.
     glib::set_prgname(Some(icons::APP_ID));
     glib::set_application_name("Lane Tech Bell Schedule");
 
-    if let Err(err) = adw::init() {
-        eprintln!("lanebellrs: could not initialize GTK: {err}");
-        return glib::ExitCode::FAILURE;
+    // A unique application id makes a second launch hand off to the first, so
+    // clicking the panel repeatedly reuses one window instead of stacking them.
+    let app = adw::Application::builder().application_id(icons::APP_ID).build();
+    let running: Rc<RefCell<Running>> = Rc::default();
+    // The applet starts hidden; every later activation means "show the window".
+    let skip_activation = Rc::new(Cell::new(false));
+
+    // `startup` only runs in the first (primary) instance.
+    app.connect_startup({
+        let running = running.clone();
+        let skip_activation = skip_activation.clone();
+        move |app| {
+            ui::register_icons();
+            if let Some(prefers) = ui::desktop_prefers_24_hour() {
+                config::set_desktop_prefers_24_hour(prefers);
+            }
+            let shared = AppState::shared(Config::load());
+            let (tx, rx) = async_channel::unbounded::<UiCommand>();
+
+            let mut state = running.borrow_mut();
+            if mode == Mode::Applet {
+                match start_applet(shared.clone(), tx) {
+                    Some((runtime, tray)) => {
+                        state.runtime = Some(runtime);
+                        state.tray = Some(tray);
+                        state.hold = Some(app.hold());
+                        skip_activation.set(true);
+                    }
+                    None => {
+                        eprintln!("lanebellrs: showing the window instead.");
+                    }
+                }
+            }
+
+            let keep_alive = state.hold.is_some();
+            let window = Rc::new(ui::ScheduleWindow::new(app, shared, keep_alive));
+            start_clock(window.clone(), state.tray.clone(), state.runtime.as_ref());
+            listen_for_commands(rx, window.clone(), app.clone());
+            state.window = Some(window);
+        }
+    });
+
+    app.connect_activate({
+        let running = running.clone();
+        move |_| {
+            if skip_activation.replace(false) {
+                return;
+            }
+            if let Some(window) = running.borrow().window.as_ref() {
+                window.present();
+            }
+        }
+    });
+
+    // Arguments were already handled above; GApplication must not see them.
+    let code = app.run_with_args::<&str>(&[]);
+
+    let running = running.take();
+    drop(running.hold);
+    drop(running.tray);
+    drop(running.window);
+    if let Some(runtime) = running.runtime {
+        runtime.shutdown_timeout(Duration::from_millis(250));
     }
-    icons::register_with_gtk();
+    code
+}
 
-    let shared = AppState::shared(Config::load());
-    let (tx, rx) = async_channel::unbounded::<UiCommand>();
-
+fn start_applet(
+    shared: Shared,
+    tx: async_channel::Sender<UiCommand>,
+) -> Option<(tokio::runtime::Runtime, ksni::Handle<BellTray>)> {
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(err) => {
             eprintln!("lanebellrs: could not start async runtime: {err}");
-            return glib::ExitCode::FAILURE;
+            return None;
         }
     };
 
-    let tray = spawn_tray(&runtime, shared.clone(), tx.clone());
-
-    let window = Rc::new(ui::ScheduleWindow::new(shared.clone()));
-    let main_loop = glib::MainLoop::new(None, false);
-
-    // Closing the window leaves the applet in the panel, which is the point of
-    // an applet, so nothing to do here beyond letting GTK hide it.
-    window.connect_close(|| {});
-
-    start_clock(window.clone(), tray.clone(), runtime.handle().clone());
-    listen_for_commands(rx, window.clone(), main_loop.clone());
-
-    if open_window {
-        window.present();
-    }
-
-    main_loop.run();
-
-    window.close();
-    drop(tray);
-    runtime.shutdown_timeout(Duration::from_millis(250));
-    glib::ExitCode::SUCCESS
-}
-
-type TrayHandle = Rc<Option<ksni::Handle<BellTray>>>;
-
-fn spawn_tray(
-    runtime: &tokio::runtime::Runtime,
-    shared: Shared,
-    tx: async_channel::Sender<UiCommand>,
-) -> TrayHandle {
     let result = runtime.block_on(async {
         BellTray::new(shared, tx)
             // Flatpak and other sandboxes cannot own the well-known name.
@@ -140,30 +200,32 @@ fn spawn_tray(
     });
 
     match result {
-        Ok(handle) => Rc::new(Some(handle)),
+        Ok(handle) => Some((runtime, handle)),
         Err(err) => {
-            eprintln!("lanebellrs: no panel applet ({err}).");
+            eprintln!("lanebellrs: no tray to show the applet in ({err}).");
             eprintln!(
-                "lanebellrs: GNOME needs the \"AppIndicator and KStatusNotifierItem \
-                 Support\" extension to show it. Falling back to the window."
+                "lanebellrs: on GNOME, install the \"AppIndicator and KStatusNotifierItem \
+                 Support\" extension. On XFCE, use `lanebellrs-genmon` with the \
+                 Generic Monitor plugin."
             );
-            Rc::new(None)
+            None
         }
     }
 }
 
-/// Ticks once a second, aligned to the start of each second so the clock and the
-/// countdown roll over when they should.
+/// Ticks once a second, aligned to the start of each second so the countdown
+/// rolls over when it should.
 fn start_clock(
     window: Rc<ui::ScheduleWindow>,
-    tray: TrayHandle,
-    runtime: tokio::runtime::Handle,
+    tray: Option<ksni::Handle<BellTray>>,
+    runtime: Option<&tokio::runtime::Runtime>,
 ) {
+    let runtime = runtime.map(|rt| rt.handle().clone());
     let tick = Rc::new(move || {
         if window.is_visible() {
             window.refresh();
         }
-        if let Some(handle) = tray.as_ref() {
+        if let (Some(handle), Some(runtime)) = (tray.as_ref(), runtime.as_ref()) {
             let handle = handle.clone();
             runtime.spawn(async move {
                 handle.update(|tray: &mut BellTray| tray.tick()).await;
@@ -190,7 +252,7 @@ fn start_clock(
 fn listen_for_commands(
     rx: async_channel::Receiver<UiCommand>,
     window: Rc<ui::ScheduleWindow>,
-    main_loop: glib::MainLoop,
+    app: adw::Application,
 ) {
     glib::spawn_future_local(async move {
         while let Ok(command) = rx.recv().await {
@@ -199,7 +261,7 @@ fn listen_for_commands(
                 // Settings changed, so the period list may need rebuilding.
                 UiCommand::Refresh => window.invalidate(),
                 UiCommand::Quit => {
-                    main_loop.quit();
+                    app.quit();
                     break;
                 }
             }
@@ -226,11 +288,15 @@ fn print_status() {
 }
 
 fn print_schedules() {
+    use std::io::Write;
+
+    // Ignore write errors so piping into `head` does not panic.
+    let mut out = std::io::stdout().lock();
     for schedule in schedule::ALL {
-        println!("{}", schedule.name);
+        let _ = writeln!(out, "{}", schedule.name);
         for period in schedule.periods {
-            println!("  {:<10} {}", period.label.to_string(), status::format_range(*period));
+            let _ = writeln!(out, "  {:<10} {}", period.label.to_string(), status::format_range(*period));
         }
-        println!();
+        let _ = writeln!(out);
     }
 }

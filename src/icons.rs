@@ -9,6 +9,10 @@ pub const PANEL: &str = "org.lanetech.LaneBellRS-symbolic";
 /// Panel icon for the last few minutes of a period.
 pub const PANEL_RINGING: &str = "org.lanetech.LaneBellRS-ringing-symbolic";
 
+pub fn panel_for(snapshot: &crate::app::Snapshot) -> &'static str {
+    if snapshot.warn { PANEL_RINGING } else { PANEL }
+}
+
 /// An extra icon theme search path containing our `hicolor` tree, or `None` when
 /// the icons are already installed somewhere the theme looks by default.
 pub fn search_path() -> Option<PathBuf> {
@@ -42,11 +46,4 @@ fn has_panel_icon(dir: &Path) -> bool {
         .join("apps")
         .join(format!("{PANEL}.svg"))
         .is_file()
-}
-
-/// Teaches GTK about the same path, so the window and its icon agree.
-pub fn register_with_gtk() {
-    let Some(path) = search_path() else { return };
-    let Some(display) = gtk::gdk::Display::default() else { return };
-    gtk::IconTheme::for_display(&display).add_search_path(path);
 }

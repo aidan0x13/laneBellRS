@@ -241,7 +241,7 @@ impl Tray for BellTray {
     }
 
     fn icon_name(&self) -> String {
-        if self.snapshot.warn { icons::PANEL_RINGING.into() } else { icons::PANEL.into() }
+        icons::panel_for(&self.snapshot).into()
     }
 
     fn icon_theme_path(&self) -> String {
@@ -263,26 +263,11 @@ impl Tray for BellTray {
     }
 
     fn tool_tip(&self) -> ToolTip {
-        let status = &self.snapshot.status;
-        let mut lines = vec![format!("{} schedule", self.snapshot.schedule_name())];
-
-        if let Some(range) = status.current_range() {
-            let label = status.current.map(|p| p.label.to_string()).unwrap_or_default();
-            lines.push(format!("{label}: {range}"));
-        }
-        if let Some(next) = status.next {
-            lines.push(format!(
-                "Next: {} at {}",
-                next.label,
-                schedule::format_bell(next.start)
-            ));
-        }
-
         ToolTip {
             icon_name: self.icon_name(),
             icon_pixmap: Vec::new(),
             title: self.snapshot.summary(),
-            description: lines.join("\n"),
+            description: self.snapshot.details().join("\n"),
         }
     }
 

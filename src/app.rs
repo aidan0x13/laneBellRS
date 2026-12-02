@@ -52,7 +52,7 @@ impl AppState {
         let status = status::evaluate(&at, schedule);
         Snapshot {
             panel: panel_text(&self.config, &at, &status),
-            clock: format_clock(&self.config, &at, true),
+            at,
             status,
             is_override: self.override_schedule.is_some(),
             warn: false,
@@ -72,8 +72,8 @@ pub fn lock(shared: &Shared) -> std::sync::MutexGuard<'_, AppState> {
 #[derive(Debug, Clone)]
 pub struct Snapshot {
     pub panel: PanelText,
-    /// The clock on its own, for the big display in the window.
-    pub clock: String,
+    /// The moment this snapshot describes.
+    pub at: DateTime<Tz>,
     pub status: Status,
     pub is_override: bool,
     /// The current period is inside the warning threshold.
@@ -100,6 +100,23 @@ impl Snapshot {
 
     pub fn schedule_name(&self) -> &'static str {
         self.status.schedule.map(|s| s.name).unwrap_or("No school today")
+    }
+
+    /// Tooltip body: the schedule, the current period, and what comes next.
+    pub fn details(&self) -> Vec<String> {
+        let status = &self.status;
+        let mut lines = vec![match status.schedule {
+            Some(schedule) => format!("{} schedule", schedule.name),
+            None => "No school today".to_string(),
+        }];
+
+        if let (Some(current), Some(range)) = (status.current, status.current_range()) {
+            lines.push(format!("{}: {range}", current.label));
+        }
+        if let Some(next) = status.next {
+            lines.push(format!("Next: {} at {}", next.label, schedule::format_bell(next.start)));
+        }
+        lines
     }
 }
 

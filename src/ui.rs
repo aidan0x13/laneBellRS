@@ -4,7 +4,6 @@
 use std::cell::RefCell;
 
 use adw::prelude::*;
-use gtk::glib;
 
 use crate::app::{self, Shared, Snapshot};
 use crate::schedule::{Period, Schedule, ScheduleId};
@@ -38,7 +37,7 @@ const CSS: &str = "
 ";
 
 pub struct ScheduleWindow {
-    window: adw::Window,
+    window: adw::ApplicationWindow,
     title: adw::WindowTitle,
     clock: gtk::Label,
     phase: gtk::Label,
@@ -52,7 +51,9 @@ pub struct ScheduleWindow {
 }
 
 impl ScheduleWindow {
-    pub fn new(shared: Shared) -> Self {
+    /// `keep_alive` hides the window on close instead of destroying it, for when
+    /// the panel applet owns the process and will want the window back later.
+    pub fn new(app: &adw::Application, shared: Shared, keep_alive: bool) -> Self {
         install_css();
 
         let title = adw::WindowTitle::new("Bell Schedule", "");
@@ -107,13 +108,14 @@ impl ScheduleWindow {
         let toolbar = adw::ToolbarView::builder().content(&body).build();
         toolbar.add_top_bar(&header);
 
-        let window = adw::Window::builder()
+        let window = adw::ApplicationWindow::builder()
+            .application(app)
             .title("Bell Schedule")
             .icon_name(crate::icons::APP_ID)
             .default_width(420)
             .default_height(640)
             .content(&toolbar)
-            .hide_on_close(true)
+            .hide_on_close(keep_alive)
             .build();
 
         Self {
@@ -140,10 +142,6 @@ impl ScheduleWindow {
         self.window.is_visible()
     }
 
-    pub fn close(&self) {
-        self.window.close();
-    }
-
     /// Forces the period list to be rebuilt on the next refresh.
     pub fn invalidate(&self) {
         *self.rendered.borrow_mut() = None;
@@ -151,9 +149,14 @@ impl ScheduleWindow {
     }
 
     pub fn refresh(&self) {
-        let snapshot = app::lock(&self.shared).snapshot();
+        let (snapshot, clock) = {
+            let state = app::lock(&self.shared);
+            let snapshot = state.snapshot();
+            let clock = app::format_clock(&state.config, &snapshot.at, true);
+            (snapshot, clock)
+        };
 
-        self.clock.set_label(&snapshot.clock);
+        self.clock.set_label(&clock);
         self.phase.set_label(&snapshot.status.phase_text());
 
         match snapshot.status.remaining {
@@ -244,13 +247,6 @@ impl ScheduleWindow {
 
         *self.rows.borrow_mut() = rows;
     }
-
-    pub fn connect_close<F: Fn() + 'static>(&self, on_close: F) {
-        self.window.connect_close_request(move |_| {
-            on_close();
-            glib::Propagation::Proceed
-        });
-    }
 }
 
 fn period_row(period: &Period) -> adw::ActionRow {
@@ -274,6 +270,25 @@ fn set_class(widget: &gtk::Widget, class: &str, on: bool) {
     } else {
         widget.remove_css_class(class);
     }
+}
+
+/// Points GTK at our icons when running uninstalled, so the window and the
+/// panel agree.
+pub fn register_icons() {
+    let Some(path) = crate::icons::search_path() else { return };
+    let Some(display) = gtk::gdk::Display::default() else { return };
+    gtk::IconTheme::for_display(&display).add_search_path(path);
+}
+
+/// Reads GNOME's 12/24-hour clock setting, if this desktop has one.
+pub fn desktop_prefers_24_hour() -> Option<bool> {
+    use gtk::gio;
+
+    const SCHEMA: &str = "org.gnome.desktop.interface";
+    let source = gio::SettingsSchemaSource::default()?;
+    source.lookup(SCHEMA, true)?;
+    let settings = gio::Settings::new(SCHEMA);
+    Some(settings.string("clock-format") == "24h")
 }
 
 fn install_css() {
