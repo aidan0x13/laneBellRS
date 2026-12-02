@@ -34,9 +34,13 @@ OPTIONS:
     -h, --help       Show this message
     -V, --version    Show the version
 
-The panel label is the clock with a countdown to the next bell beside it.
-Right-click the applet to move the countdown, change its detail, or pin a
-schedule. Settings are saved to:
+The panel shows a countdown to the next bell, tagged with the period it belongs
+to: \"P7 27:56\" is 27 minutes left of 7th, \"→P8 02:30\" is 8th starting in two
+and a half minutes. GNOME's top bar already has a clock, so the applet does not
+add one; enable it under Panel → Clock if you want it anyway.
+
+Right-click the applet to change the countdown detail, pin a schedule, or add
+the clock. Settings are saved to:
     $XDG_CONFIG_HOME/lanebellrs/config.toml
 
 GNOME has no native tray, so the applet is displayed by the \"AppIndicator and

@@ -111,10 +111,17 @@ pub struct PanelText {
     pub guide: String,
 }
 
-/// Builds the panel label: the clock with the countdown beside it.
+/// Builds the panel label. The countdown is the point of the applet, so it leads;
+/// the clock is opt-in because GNOME's top bar already shows one.
 pub fn panel_text(config: &Config, at: &DateTime<Tz>, status: &Status) -> PanelText {
     let clock = config.show_clock.then(|| format_clock(config, at, false));
-    let countdown = status.remaining.map(|secs| format_countdown(config, secs));
+    let countdown = status.remaining.map(|secs| {
+        let time = format_countdown(config, secs);
+        match config.show_period.then(|| period_tag(status)).flatten() {
+            Some(tag) => format!("{tag} {time}"),
+            None => time,
+        }
+    });
 
     let label = match (clock, countdown) {
         (Some(clock), Some(countdown)) => match config.countdown_side {
@@ -126,22 +133,51 @@ pub fn panel_text(config: &Config, at: &DateTime<Tz>, status: &Status) -> PanelT
         (None, None) => String::new(),
     };
 
-    PanelText { label, guide: guide_for(config) }
+    PanelText { label, guide: guide_for(config, status) }
 }
 
-/// The widest label the current settings can produce. `0` is not the widest digit
-/// in most panel fonts, so the guide uses `8`s and the long meridiem.
-fn guide_for(config: &Config) -> String {
+/// Which period the countdown belongs to. An arrow means the period has not
+/// started yet, so `P7 05:00` is "5 minutes left of 7th" and `→P8 05:00` is
+/// "8th starts in 5 minutes".
+fn period_tag(status: &Status) -> Option<String> {
+    match status.phase {
+        Phase::InPeriod => status.current.map(|p| p.label.short()),
+        Phase::Passing | Phase::BeforeSchool => {
+            status.next.map(|p| format!("→{}", p.label.short()))
+        }
+        Phase::AfterSchool | Phase::NoSchool => None,
+    }
+}
+
+/// The widest label the current settings can produce, so the panel stops
+/// resizing as the countdown ticks. `0` is not the widest digit in most panel
+/// fonts, hence the `8`s.
+fn guide_for(config: &Config, status: &Status) -> String {
     let clock = config.show_clock.then(|| {
         if config.uses_24_hour_clock() { "88:88".to_string() } else { "88:88 AM".to_string() }
     });
-    let countdown = Some("88:88".to_string());
 
-    match (clock, countdown) {
-        (Some(clock), Some(countdown)) => format!("{clock}{}{countdown}", config.separator),
-        (Some(clock), None) => clock,
-        (None, Some(countdown)) => countdown,
-        (None, None) => String::new(),
+    let tag = config
+        .show_period
+        .then(|| status.schedule)
+        .flatten()
+        .and_then(|schedule| {
+            schedule
+                .periods
+                .iter()
+                .map(|p| p.label.short())
+                .max_by_key(|label| label.chars().count())
+        })
+        .map(|widest| format!("→{widest} "))
+        .unwrap_or_default();
+    let countdown = format!("{tag}88:88");
+
+    match clock {
+        Some(clock) => match config.countdown_side {
+            CountdownSide::Right => format!("{clock}{}{countdown}", config.separator),
+            CountdownSide::Left => format!("{countdown}{}{clock}", config.separator),
+        },
+        None => countdown,
     }
 }
 
@@ -196,47 +232,58 @@ mod tests {
         Config { clock_format: ClockFormat::H12, ..Config::default() }
     }
 
+    fn label_at(cfg: &Config, h: u32, m: u32) -> String {
+        let moment = at(h, m, 0);
+        let status = status::evaluate(&moment, schedule::auto_for(moment.date_naive()));
+        panel_text(cfg, &moment, &status).label
+    }
+
     #[test]
-    fn countdown_sits_right_of_the_clock_by_default() {
-        let state = AppState::new(config());
-        let moment = at(10, 0, 0);
-        let schedule = state.active_schedule(&moment);
-        let status = status::evaluate(&moment, schedule);
+    fn the_panel_shows_only_the_countdown_by_default() {
+        // GNOME's top bar already has a clock, so the applet does not add another.
         // Wednesday is an advisory day: period 2 runs 9:32 - 10:14.
-        assert_eq!(panel_text(&state.config, &moment, &status).label, "10:00 AM · 14:00");
+        assert_eq!(label_at(&config(), 10, 0), "P2 14:00");
     }
 
     #[test]
-    fn countdown_can_move_to_the_left() {
-        let cfg = Config { countdown_side: CountdownSide::Left, ..config() };
-        let moment = at(10, 0, 0);
-        let status = status::evaluate(&moment, schedule::auto_for(moment.date_naive()));
-        assert_eq!(panel_text(&cfg, &moment, &status).label, "14:00 · 10:00 AM");
+    fn an_arrow_marks_a_period_that_has_not_started() {
+        // Advisory passing period between 2nd and 3rd.
+        assert_eq!(label_at(&config(), 10, 16), "→P3 03:00");
+        // Before the first bell.
+        assert_eq!(label_at(&config(), 7, 30), "→P1 30:00");
     }
 
     #[test]
-    fn after_school_leaves_just_the_clock() {
-        let moment = at(16, 30, 0);
-        let status = status::evaluate(&moment, schedule::auto_for(moment.date_naive()));
-        assert_eq!(panel_text(&config(), &moment, &status).label, "4:30 PM");
+    fn the_period_tag_can_be_turned_off() {
+        let cfg = Config { show_period: false, ..config() };
+        assert_eq!(label_at(&cfg, 10, 0), "14:00");
     }
 
     #[test]
-    fn hiding_the_clock_leaves_just_the_countdown() {
-        let cfg = Config { show_clock: false, ..config() };
-        let moment = at(10, 0, 0);
-        let status = status::evaluate(&moment, schedule::auto_for(moment.date_naive()));
-        assert_eq!(panel_text(&cfg, &moment, &status).label, "14:00");
+    fn the_clock_can_be_added_back_on_either_side() {
+        let right = Config { show_clock: true, ..config() };
+        assert_eq!(label_at(&right, 10, 0), "10:00 AM · P2 14:00");
+
+        let left = Config { countdown_side: CountdownSide::Left, ..right };
+        assert_eq!(label_at(&left, 10, 0), "P2 14:00 · 10:00 AM");
+    }
+
+    #[test]
+    fn after_school_empties_the_panel() {
+        assert_eq!(label_at(&config(), 16, 30), "");
+    }
+
+    #[test]
+    fn after_school_still_shows_an_enabled_clock() {
+        let cfg = Config { show_clock: true, ..config() };
+        assert_eq!(label_at(&cfg, 16, 30), "4:30 PM");
     }
 
     #[test]
     fn coarse_style_switches_to_seconds_near_the_bell() {
         let cfg = Config { countdown_style: CountdownStyle::MinutesUntilWarning, ..config() };
-        let early = at(10, 0, 0);
-        let late = at(10, 58, 0);
-        let schedule = schedule::auto_for(early.date_naive());
-        assert_eq!(panel_text(&cfg, &early, &status::evaluate(&early, schedule)).label, "10:00 AM · 14 min");
-        assert_eq!(panel_text(&cfg, &late, &status::evaluate(&late, schedule)).label, "10:58 AM · 03:00");
+        assert_eq!(label_at(&cfg, 10, 0), "P2 14 min");
+        assert_eq!(label_at(&cfg, 10, 58), "P3 03:00");
     }
 
     #[test]
@@ -264,11 +311,19 @@ mod tests {
 
     #[test]
     fn the_guide_is_never_narrower_than_the_label() {
-        let cfg = config();
-        let moment = at(10, 0, 0);
-        let status = status::evaluate(&moment, schedule::auto_for(moment.date_naive()));
-        let panel = panel_text(&cfg, &moment, &status);
-        assert!(panel.guide.len() >= panel.label.len());
+        for cfg in [config(), Config { show_clock: true, ..config() }] {
+            for (h, m) in [(7, 30), (10, 0), (10, 16), (14, 30)] {
+                let moment = at(h, m, 0);
+                let status = status::evaluate(&moment, schedule::auto_for(moment.date_naive()));
+                let panel = panel_text(&cfg, &moment, &status);
+                assert!(
+                    panel.guide.chars().count() >= panel.label.chars().count(),
+                    "guide {:?} is narrower than label {:?}",
+                    panel.guide,
+                    panel.label
+                );
+            }
+        }
     }
 
     #[test]

@@ -43,8 +43,10 @@ pub struct Config {
     pub warn_minutes: i64,
     /// Run the normal schedule on Saturday and Sunday too.
     pub weekend_schedule: bool,
-    /// Show the clock in the panel. With this off, only the countdown appears.
+    /// Add a clock to the panel. Off by default: GNOME's top bar already has one.
     pub show_clock: bool,
+    /// Tag the countdown with the period it belongs to, e.g. `P7 27:56`.
+    pub show_period: bool,
 }
 
 impl Default for Config {
@@ -56,7 +58,8 @@ impl Default for Config {
             separator: " · ".to_string(),
             warn_minutes: 5,
             weekend_schedule: false,
-            show_clock: true,
+            show_clock: false,
+            show_period: true,
         }
     }
 }

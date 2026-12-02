@@ -29,6 +29,16 @@ impl std::fmt::Display for PeriodLabel {
     }
 }
 
+impl PeriodLabel {
+    /// The compact form used in the panel, e.g. `P3` instead of `Period 3`.
+    pub fn short(&self) -> String {
+        match self {
+            PeriodLabel::Numbered(n) => format!("P{n}"),
+            PeriodLabel::Named(name) => (*name).to_string(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Period {
     pub label: PeriodLabel,

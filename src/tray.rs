@@ -201,6 +201,15 @@ impl BellTray {
                 clock.into(),
                 MenuItem::Separator,
                 CheckmarkItem {
+                    label: "Tag countdown with period".into(),
+                    checked: config.show_period,
+                    activate: Box::new(|tray: &mut Self| {
+                        tray.edit(|state| state.config.show_period = !state.config.show_period);
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+                CheckmarkItem {
                     label: "Run on weekends".into(),
                     checked: config.weekend_schedule,
                     activate: Box::new(|tray: &mut Self| {
