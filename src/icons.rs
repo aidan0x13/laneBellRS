@@ -15,8 +15,31 @@ pub fn panel_for(snapshot: &crate::app::Snapshot) -> &'static str {
 
 /// An extra icon theme search path containing our `hicolor` tree, or `None` when
 /// the icons are already installed somewhere the theme looks by default.
+///
+/// Installed icons always win: panel hosts handle a custom theme path less
+/// reliably than the standard lookup.
 pub fn search_path() -> Option<PathBuf> {
+    if standard_dirs().iter().any(|dir| has_panel_icon(dir)) {
+        return None;
+    }
     candidates().into_iter().find(|dir| has_panel_icon(dir))
+}
+
+/// `$XDG_DATA_HOME/icons` and `$XDG_DATA_DIRS/*/icons`, per the icon theme spec.
+fn standard_dirs() -> Vec<PathBuf> {
+    let env_path = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+
+    let data_home = env_path("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env_path("HOME").map(|home| PathBuf::from(home).join(".local/share")));
+    let data_dirs = env_path("XDG_DATA_DIRS")
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+
+    data_home
+        .into_iter()
+        .chain(std::env::split_paths(&data_dirs))
+        .map(|dir| dir.join("icons"))
+        .collect()
 }
 
 fn candidates() -> Vec<PathBuf> {

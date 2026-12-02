@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Lane Tech Bell Schedule (panel applet)
+Comment=Countdown to the next bell in the top bar
+Exec=lanebellrs
+Icon=org.lanetech.LaneBellRS
+Terminal=false
+NoDisplay=true
+# Elsewhere the tray shows only an icon; XFCE uses lanebellrs-genmon instead.
+OnlyShowIn=GNOME;
+X-GNOME-Autostart-enabled=true
