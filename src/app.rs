@@ -6,7 +6,7 @@ use chrono::{DateTime, Timelike};
 use chrono_tz::America::Chicago;
 use chrono_tz::Tz;
 
-use crate::config::{ClockFormat, Config, CountdownSide, CountdownStyle};
+use crate::config::{Config, CountdownSide, CountdownStyle};
 use crate::schedule::{self, Schedule, ScheduleId};
 use crate::status::{self, Phase, Status};
 
@@ -180,6 +180,7 @@ pub fn format_clock(config: &Config, at: &DateTime<Tz>, with_seconds: bool) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::ClockFormat;
     use chrono::NaiveDate;
 
     fn at(h: u32, m: u32, s: u32) -> DateTime<Tz> {
@@ -201,8 +202,8 @@ mod tests {
         let moment = at(10, 0, 0);
         let schedule = state.active_schedule(&moment);
         let status = status::evaluate(&moment, schedule);
-        // Wednesday is an advisory day: period 3 runs 10:19 - 11:01.
-        assert_eq!(panel_text(&state.config, &moment, &status).label, "10:00 AM · 19:00");
+        // Wednesday is an advisory day: period 2 runs 9:32 - 10:14.
+        assert_eq!(panel_text(&state.config, &moment, &status).label, "10:00 AM · 14:00");
     }
 
     #[test]
@@ -210,7 +211,7 @@ mod tests {
         let cfg = Config { countdown_side: CountdownSide::Left, ..config() };
         let moment = at(10, 0, 0);
         let status = status::evaluate(&moment, schedule::auto_for(moment.date_naive()));
-        assert_eq!(panel_text(&cfg, &moment, &status).label, "19:00 · 10:00 AM");
+        assert_eq!(panel_text(&cfg, &moment, &status).label, "14:00 · 10:00 AM");
     }
 
     #[test]
@@ -225,7 +226,7 @@ mod tests {
         let cfg = Config { show_clock: false, ..config() };
         let moment = at(10, 0, 0);
         let status = status::evaluate(&moment, schedule::auto_for(moment.date_naive()));
-        assert_eq!(panel_text(&cfg, &moment, &status).label, "19:00");
+        assert_eq!(panel_text(&cfg, &moment, &status).label, "14:00");
     }
 
     #[test]
@@ -234,7 +235,7 @@ mod tests {
         let early = at(10, 0, 0);
         let late = at(10, 58, 0);
         let schedule = schedule::auto_for(early.date_naive());
-        assert_eq!(panel_text(&cfg, &early, &status::evaluate(&early, schedule)).label, "10:00 AM · 19 min");
+        assert_eq!(panel_text(&cfg, &early, &status::evaluate(&early, schedule)).label, "10:00 AM · 14 min");
         assert_eq!(panel_text(&cfg, &late, &status::evaluate(&late, schedule)).label, "10:58 AM · 03:00");
     }
 

@@ -62,13 +62,6 @@ impl Status {
         self.current.map(format_range)
     }
 
-    pub fn next_range(&self) -> Option<String> {
-        self.next.map(format_range)
-    }
-
-    pub fn is_live(&self) -> bool {
-        matches!(self.phase, Phase::InPeriod | Phase::Passing | Phase::BeforeSchool)
-    }
 }
 
 pub fn format_range(period: Period) -> String {
@@ -191,7 +184,7 @@ mod tests {
         let status = evaluate(&chicago(16, 0, 0), normal());
         assert_eq!(status.phase, Phase::AfterSchool);
         assert_eq!(status.remaining, None);
-        assert!(!status.is_live());
+        assert_eq!(status.current.unwrap().label, PeriodLabel::Numbered(8));
     }
 
     #[test]

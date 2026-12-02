@@ -29,16 +29,6 @@ impl std::fmt::Display for PeriodLabel {
     }
 }
 
-impl PeriodLabel {
-    /// The compact form used in the panel, e.g. `P3` instead of `Period 3`.
-    pub fn short(&self) -> String {
-        match self {
-            PeriodLabel::Numbered(n) => format!("P{n}"),
-            PeriodLabel::Named(name) => (*name).to_string(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct Period {
     pub label: PeriodLabel,
@@ -75,6 +65,11 @@ impl Schedule {
 
     pub fn last_bell(&self) -> Minutes {
         self.periods.last().map(|p| p.end).unwrap_or(0)
+    }
+
+    /// The span of the whole school day, e.g. `8:00 – 2:56`.
+    pub fn day_span(&self) -> String {
+        format!("{} – {}", format_bell(self.first_bell()), format_bell(self.last_bell()))
     }
 }
 

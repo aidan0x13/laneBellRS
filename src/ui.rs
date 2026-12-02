@@ -174,10 +174,12 @@ impl ScheduleWindow {
         self.caption.set_label(&snapshot.status.countdown_caption().unwrap_or_default());
         self.caption.set_visible(snapshot.status.countdown_caption().is_some());
 
-        let subtitle = if snapshot.is_override {
-            format!("{} schedule (pinned)", snapshot.schedule_name())
-        } else {
-            format!("{} schedule", snapshot.schedule_name())
+        let subtitle = match snapshot.status.schedule {
+            Some(schedule) if snapshot.is_override => {
+                format!("{} · {} · pinned", schedule.name, schedule.day_span())
+            }
+            Some(schedule) => format!("{} · {}", schedule.name, schedule.day_span()),
+            None => "No school today".to_string(),
         };
         self.title.set_subtitle(&subtitle);
 

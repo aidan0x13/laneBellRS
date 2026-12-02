@@ -15,7 +15,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gtk::glib;
-use gtk::prelude::*;
 use ksni::TrayMethods;
 
 use app::{AppState, Shared};
