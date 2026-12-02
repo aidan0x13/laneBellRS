@@ -109,6 +109,7 @@ impl ScheduleWindow {
 
         let window = adw::Window::builder()
             .title("Bell Schedule")
+            .icon_name(crate::icons::APP_ID)
             .default_width(420)
             .default_height(640)
             .content(&toolbar)

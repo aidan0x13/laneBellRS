@@ -7,13 +7,9 @@ use ksni::{Category, Status as TrayStatus, ToolTip, Tray};
 
 use crate::app::{self, AppState, Shared, Snapshot};
 use crate::config::{ClockFormat, CountdownSide, CountdownStyle};
+use crate::icons;
 use crate::schedule::{self, ALL};
 use crate::status::{self, Phase};
-
-/// Icon shown in the panel next to the label. The Ayatana label is only
-/// rendered when an icon is present, so this is not optional.
-const ICON: &str = "appointment-soon-symbolic";
-const ICON_WARN: &str = "alarm-symbolic";
 
 /// Messages the tray sends to the GTK main loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -245,7 +241,13 @@ impl Tray for BellTray {
     }
 
     fn icon_name(&self) -> String {
-        if self.snapshot.warn { ICON_WARN.into() } else { ICON.into() }
+        if self.snapshot.warn { icons::PANEL_RINGING.into() } else { icons::PANEL.into() }
+    }
+
+    fn icon_theme_path(&self) -> String {
+        icons::search_path()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default()
     }
 
     fn x_ayatana_label(&self) -> String {

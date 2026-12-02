@@ -6,6 +6,7 @@
 
 mod app;
 mod config;
+mod icons;
 mod schedule;
 mod status;
 mod tray;
@@ -77,10 +78,16 @@ fn main() -> glib::ExitCode {
         }
     }
 
+    // Set before GTK starts: Wayland derives the window's app_id from the program
+    // name, which is how the window finds its icon and .desktop entry.
+    glib::set_prgname(Some(icons::APP_ID));
+    glib::set_application_name("Lane Tech Bell Schedule");
+
     if let Err(err) = adw::init() {
         eprintln!("lanebellrs: could not initialize GTK: {err}");
         return glib::ExitCode::FAILURE;
     }
+    icons::register_with_gtk();
 
     let shared = AppState::shared(Config::load());
     let (tx, rx) = async_channel::unbounded::<UiCommand>();

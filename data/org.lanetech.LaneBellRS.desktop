@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Lane Tech Bell Schedule
+GenericName=Bell Schedule
+Comment=Count down to the next bell from the GNOME panel
+Exec=lanebellrs
+Icon=org.lanetech.LaneBellRS
+Terminal=false
+Categories=Utility;Clock;Education;
+Keywords=bell;schedule;school;period;countdown;lane;tech;
+StartupNotify=false
+StartupWMClass=org.lanetech.LaneBellRS
+X-GNOME-UsesNotifications=false

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Shown when the bell is about to ring: same bell, pulled in to make room
+       for the sound arcs. -->
+  <g fill="#2e3436" transform="translate(8 8.6) scale(0.86) translate(-8 -8.6)">
+    <path d="M 8 1
+             c -0.66 0 -1.2 0.54 -1.2 1.2
+             c 0 0.14 0.03 0.27 0.07 0.4
+             C 5.14 3.2 4 4.8 4 6.7
+             V 9.2
+             L 2.78 11.1
+             c -0.2 0.32 0.03 0.73 0.4 0.73
+             h 9.64
+             c 0.37 0 0.6 -0.41 0.4 -0.73
+             L 12 9.2
+             V 6.7
+             c 0 -1.9 -1.14 -3.5 -2.87 -4.1
+             c 0.04 -0.13 0.07 -0.26 0.07 -0.4
+             c 0 -0.66 -0.54 -1.2 -1.2 -1.2
+             Z"/>
+    <path d="M 6.3 12.9 a 1.7 1.7 0 0 1 3.4 0 Z"/>
+  </g>
+  <g fill="none" stroke="#2e3436" stroke-width="1.15" stroke-linecap="round">
+    <path d="M 3 3.5 A 5.6 5.6 0 0 0 1.2 6.5"/>
+    <path d="M 13 3.5 A 5.6 5.6 0 0 1 14.8 6.5"/>
+  </g>
+</svg>
