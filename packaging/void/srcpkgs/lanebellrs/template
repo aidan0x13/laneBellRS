@@ -1,0 +1,34 @@
+# Template file for 'lanebellrs'
+#
+# The source is bundled as files/lanebellrs-${version}.tar.gz instead of being
+# downloaded, since the project is not published anywhere. packaging/void/build.sh
+# creates that tarball from the checkout.
+pkgname=lanebellrs
+version=0.1.0
+revision=1
+build_style=cargo
+hostmakedepends="pkg-config"
+makedepends="gtk4-devel libadwaita-devel"
+short_desc="Lane Tech bell schedule countdown for the GNOME and XFCE panels"
+maintainer="Aidan <aidan@localhost>"
+license="MIT"
+homepage="https://lanetech.org/bell-schedule-beta.html"
+
+do_extract() {
+	vextract "${FILESDIR}/${pkgname}-${version}.tar.gz"
+}
+
+post_install() {
+	vlicense LICENSE
+
+	vinstall data/org.lanetech.LaneBellRS.desktop 644 usr/share/applications
+	# Starts the tray applet at login on GNOME only; XFCE uses lanebellrs-genmon.
+	vinstall data/org.lanetech.LaneBellRS.Applet.desktop 644 etc/xdg/autostart
+
+	vinstall data/icons/hicolor/scalable/apps/org.lanetech.LaneBellRS.svg 644 \
+		usr/share/icons/hicolor/scalable/apps
+	local icon
+	for icon in data/icons/hicolor/symbolic/apps/*.svg; do
+		vinstall "$icon" 644 usr/share/icons/hicolor/symbolic/apps
+	done
+}
